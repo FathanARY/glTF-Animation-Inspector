@@ -85,4 +85,6 @@ if(BUILD_TESTING)
     add_executable(compare-test tests/compare_test.cpp)
     target_link_libraries(compare-test PRIVATE inspector-core)
     add_test(NAME export-comparison COMMAND compare-test "${CMAKE_CURRENT_SOURCE_DIR}/assets/fixtures")
+    add_test(NAME blender-export-comparison
+             COMMAND compare-test "${CMAKE_CURRENT_SOURCE_DIR}/assets/fixtures/blender" --blender)
 endif()

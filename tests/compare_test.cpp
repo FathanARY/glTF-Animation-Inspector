@@ -97,15 +97,45 @@ void verify(const std::filesystem::path& directory)
     throw std::runtime_error("A duplicate joint path must block comparison.");
 }
 
+void verify_blender(const std::filesystem::path& directory)
+{
+    using namespace inspector;
+    const auto a = load_glb(directory / "Blender-A.glb");
+    const auto b = load_glb(directory / "Blender-B.glb");
+    check(a.clips.size() == 1 && b.clips.size() == 1, "Each Blender export must contain one clip.");
+    const auto& clip_a = a.clips.front();
+    const auto& clip_b = b.clips.front();
+    check(clip_a.name == "Inspect" && clip_a.name == clip_b.name,
+          "Both Blender exports must retain the same clip name.");
+    const auto pairs = match_joints(a, b);
+    const auto result = first_difference(a, clip_a, b, clip_b, pairs);
+    check(result && result->time == 1.0 && result->rows.size() == 1 &&
+              pairs[result->rows.front()].path == "Root/Hinge",
+          "The Blender exports must first differ at Root/Hinge at exactly 1 s.");
+
+    std::vector<JointDelta> deltas;
+    compare_pose(pairs, evaluate_pose(a, clip_a, result->time),
+                 evaluate_pose(b, clip_b, result->time), deltas);
+    const auto hinge = deltas[result->rows.front()];
+    check(std::abs(hinge.position_mm - 20.0) < 0.0001 && std::abs(hinge.rotation_degrees - 15.0) < 0.0001,
+          "The Blender hinge delta must measure 20 mm and 15 degrees.");
+}
+
 } // namespace
 
 int main(int argc, char** argv)
 {
-    if (argc != 2) {
+    const bool blender = argc == 3 && std::string_view(argv[2]) == "--blender";
+    if (argc != 2 && !blender) {
         return 1;
     }
     try {
-        verify(std::filesystem::u8path(argv[1]));
+        const auto directory = std::filesystem::u8path(argv[1]);
+        if (blender) {
+            verify_blender(directory);
+        } else {
+            verify(directory);
+        }
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         return 1;

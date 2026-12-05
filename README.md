@@ -57,6 +57,17 @@ The original fixtures are in `assets/fixtures`. Run
 cover keyframe evaluation, vertex skinning, joint matching, and both
 comparison cases. The fixtures pass the [Khronos glTF Validator](https://github.com/KhronosGroup/glTF-Validator).
 
+The `assets/fixtures/blender` directory includes a second controlled A/B pair
+made with the Blender glTF exporter. The **Inspect** clip shifts the hinge by
+20 mm and rotates it by 15 degrees at frame 30 of a 30 fps scene. The Inspector
+should jump to **Root/Hinge** at **1.000 s**. CTest checks this pair directly.
+
+Regenerate the Blender exports from a factory scene using Blender 4.5 LTS.
+
+```powershell
+blender --background --factory-startup --python-exit-code 1 --python assets/fixtures/blender/generate.py
+```
+
 ## What the numbers mean
 
 The importer reads a self-contained glTF 2.0 GLB with one active skin,
