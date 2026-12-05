@@ -16,7 +16,7 @@ FetchContent_Declare(cgltf
 )
 FetchContent_MakeAvailable(glm cgltf)
 
-add_library(inspector-core src/glb.cpp)
+add_library(inspector-core src/glb.cpp src/pose.cpp)
 target_compile_features(inspector-core PUBLIC cxx_std_17)
 target_include_directories(inspector-core PUBLIC src)
 target_include_directories(inspector-core SYSTEM PRIVATE "${cgltf_SOURCE_DIR}")
@@ -24,3 +24,10 @@ target_include_directories(inspector-core SYSTEM PUBLIC "${glm_SOURCE_DIR}")
 
 add_executable(gltf-inspector src/main.cpp)
 target_link_libraries(gltf-inspector PRIVATE inspector-core)
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(pose-test tests/pose_test.cpp)
+    target_link_libraries(pose-test PRIVATE inspector-core)
+    add_test(NAME pose-evaluation COMMAND pose-test "${CMAKE_CURRENT_SOURCE_DIR}/assets/fixtures")
+endif()
