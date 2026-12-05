@@ -39,6 +39,7 @@ target_compile_definitions(inspector-glew PUBLIC GLEW_STATIC)
 target_link_libraries(inspector-glew PUBLIC OpenGL::GL)
 
 add_library(inspector-viewport src/viewport.cpp)
+target_compile_definitions(inspector-viewport PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_include_directories(inspector-viewport SYSTEM PRIVATE "${stb_SOURCE_DIR}")
 target_link_libraries(inspector-viewport PUBLIC inspector-core inspector-glew)
 
