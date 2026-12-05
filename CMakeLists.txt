@@ -66,7 +66,7 @@ add_library(inspector-imgui STATIC
 target_include_directories(inspector-imgui SYSTEM PUBLIC "${imgui_SOURCE_DIR}" "${imgui_SOURCE_DIR}/backends")
 target_link_libraries(inspector-imgui PUBLIC glfw OpenGL::GL)
 
-add_library(inspector-desktop src/desktop.cpp)
+add_library(inspector-desktop src/desktop.cpp src/desktop_panel.cpp)
 target_compile_definitions(inspector-desktop PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(inspector-desktop PUBLIC inspector-viewport inspector-imgui PRIVATE comdlg32)
 

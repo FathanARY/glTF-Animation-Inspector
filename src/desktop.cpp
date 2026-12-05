@@ -18,6 +18,7 @@ namespace inspector {
 namespace {
 
 const glm::vec4 skeleton_a(0.38f, 0.88f, 0.82f, 1.0f);
+const glm::vec4 skeleton_b(1.0f, 0.72f, 0.36f, 1.0f);
 
 std::filesystem::path choose_glb(GLFWwindow* window)
 {
@@ -35,11 +36,6 @@ std::filesystem::path choose_glb(GLFWwindow* window)
     return {};
 }
 
-ImVec4 color(const glm::vec4& value)
-{
-    return ImVec4(value.r, value.g, value.b, value.a);
-}
-
 } // namespace
 
 Desktop::Slot::Slot(const std::filesystem::path& file)
@@ -47,14 +43,23 @@ Desktop::Slot::Slot(const std::filesystem::path& file)
 {
 }
 
-bool Desktop::open(const std::filesystem::path& file)
+bool Desktop::open(Side side, const std::filesystem::path& file)
 {
+    if (side == Side::b && !a_) {
+        error_ = "Open the baseline export in A first.";
+        return false;
+    }
     try {
         auto next = std::make_unique<Slot>(file);
-        slot_ = std::move(next);
-        time_ = 0.0;
-        playing_ = false;
+        if (side == Side::a) {
+            a_ = std::move(next);
+        } else {
+            b_ = std::move(next);
+        }
         error_.clear();
+        select_matching_clip();
+        match_slots();
+        seek(0.0);
         frame_camera();
         return true;
     } catch (const std::exception& error) {
@@ -63,15 +68,116 @@ bool Desktop::open(const std::filesystem::path& file)
     }
 }
 
-void Desktop::frame_camera()
+double Desktop::end_time() const
 {
-    if (slot_) {
-        const auto pose = evaluate_pose(slot_->asset, slot_->clip(), time_);
-        camera_.frame({{slot_->asset, pose, slot_->textures, skeleton_a}});
+    if (!a_) {
+        return 0.0;
+    }
+    return b_ ? std::min(a_->clip().duration, b_->clip().duration) : a_->clip().duration;
+}
+
+void Desktop::seek(double time)
+{
+    time_ = std::clamp(time, 0.0, end_time());
+    playing_ = false;
+}
+
+void Desktop::clear_scan()
+{
+    first_.reset();
+    selected_.reset();
+    scan_error_.clear();
+    scanned_ = false;
+    scroll_to_joint_ = false;
+}
+
+void Desktop::select_matching_clip()
+{
+    if (!a_ || !b_) {
+        return;
+    }
+    std::optional<std::size_t> match;
+    for (std::size_t index = 0; index < b_->asset.clips.size(); ++index) {
+        if (b_->asset.clips[index].name == a_->clip().name) {
+            if (match) {
+                return;
+            }
+            match = index;
+        }
+    }
+    if (match) {
+        b_->clip_index = *match;
     }
 }
 
-void Desktop::draw_viewport(float width, float height)
+void Desktop::match_slots()
+{
+    clear_scan();
+    pairs_.clear();
+    match_error_.clear();
+    if (a_ && b_) {
+        try {
+            pairs_ = match_joints(a_->asset, b_->asset);
+        } catch (const std::exception& error) {
+            match_error_ = error.what();
+        }
+    }
+}
+
+bool Desktop::scan()
+{
+    if (pairs_.empty()) {
+        return false;
+    }
+    clear_scan();
+    try {
+        first_ = first_difference(a_->asset, a_->clip(), b_->asset, b_->clip(), pairs_);
+        scanned_ = true;
+        jump_to_first();
+        return true;
+    } catch (const std::exception& error) {
+        scan_error_ = error.what();
+        return false;
+    }
+}
+
+void Desktop::jump_to_first()
+{
+    if (first_) {
+        seek(first_->time);
+        selected_ = first_->rows.front();
+        scroll_to_joint_ = true;
+    }
+}
+
+std::vector<ViewLayer> Desktop::view_layers(const Pose* a, const Pose* b) const
+{
+    const JointPair* selection = selected_ ? &pairs_[*selected_] : nullptr;
+    std::vector<ViewLayer> layers;
+    if (a) {
+        layers.push_back({a_->asset, *a, a_->textures, skeleton_a, show_surface_ && !mesh_b_,
+                          skeleton_a_, selection ? selection->a : no_node});
+    }
+    if (b) {
+        layers.push_back({b_->asset, *b, b_->textures, skeleton_b, show_surface_ && mesh_b_,
+                          skeleton_b_, selection ? selection->b : no_node, 5.0f});
+    }
+    return layers;
+}
+
+void Desktop::frame_camera()
+{
+    if (a_) {
+        const auto a = evaluate_pose(a_->asset, a_->clip(), time_);
+        std::optional<Pose> b;
+        if (b_) {
+            b = evaluate_pose(b_->asset, b_->clip(), time_);
+        }
+        camera_.frame(view_layers(&a, b ? &*b : nullptr));
+    }
+}
+
+void Desktop::draw_viewport(float width, float height, const std::vector<ViewLayer>& layers)
 {
     const ImVec2 start = ImGui::GetCursorScreenPos();
     const ImVec2 size(std::max(1.0f, width), std::max(1.0f, height));
@@ -80,24 +186,18 @@ void Desktop::draw_viewport(float width, float height)
     if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
         camera_.orbit(io.MouseDelta.x, io.MouseDelta.y);
     }
-    if (ImGui::IsItemHovered()) {
+    if (ImGui::IsItemHovered() && io.MouseWheel != 0.0f) {
         camera_.zoom(io.MouseWheel);
     }
 
-    std::optional<Pose> pose;
-    std::vector<ViewLayer> layers;
-    if (slot_) {
-        pose = evaluate_pose(slot_->asset, slot_->clip(), time_);
-        layers.push_back({slot_->asset, *pose, slot_->textures, skeleton_a, show_surface_, show_skeleton_});
-    }
     const auto pixels_w = std::max(1, static_cast<int>(size.x * io.DisplayFramebufferScale.x));
     const auto pixels_h = std::max(1, static_cast<int>(size.y * io.DisplayFramebufferScale.y));
     const auto texture = viewport_.draw(pixels_w, pixels_h, camera_, layers);
     auto* draw = ImGui::GetWindowDrawList();
     draw->AddImage(static_cast<ImTextureID>(texture), start, {start.x + size.x, start.y + size.y}, {0, 1}, {1, 0});
     draw->AddRect(start, {start.x + size.x, start.y + size.y}, ImGui::GetColorU32(ImGuiCol_Border));
-    if (!slot_) {
-        const char* hint = "Open a GLB file to view its animation";
+    if (!a_) {
+        const char* hint = "Open a GLB in A to view its animation";
         const auto text = ImGui::CalcTextSize(hint);
         draw->AddText({start.x + (size.x - text.x) * 0.5f, start.y + 0.27f * size.y},
                       ImGui::GetColorU32(ImGuiCol_Text), hint);
@@ -106,71 +206,10 @@ void Desktop::draw_viewport(float width, float height)
                   "Drag to orbit   |   Scroll to zoom");
 }
 
-void Desktop::draw_asset_details(float height)
-{
-    ImGui::BeginChild("Asset details", {0, height}, ImGuiChildFlags_Borders);
-    if (slot_) {
-        ImGui::TextColored(color(skeleton_a), "Active asset");
-        ImGui::TextWrapped("%s", slot_->filename.c_str());
-        ImGui::TextDisabled("%zu joints  /  %zu clips", slot_->asset.skin.joints.size(), slot_->asset.clips.size());
-        ImGui::Spacing();
-        ImGui::SetNextItemWidth(-1.0f);
-        if (ImGui::BeginCombo("##clip", slot_->clip().name.c_str())) {
-            for (std::size_t index = 0; index < slot_->asset.clips.size(); ++index) {
-                ImGui::PushID(static_cast<int>(index));
-                if (ImGui::Selectable(slot_->asset.clips[index].name.c_str(), slot_->clip_index == index)) {
-                    slot_->clip_index = index;
-                    time_ = 0.0;
-                    playing_ = false;
-                }
-                ImGui::PopID();
-            }
-            ImGui::EndCombo();
-        }
-        ImGui::Separator();
-        ImGui::Checkbox("Mesh", &show_surface_);
-        ImGui::Checkbox("Skeleton", &show_skeleton_);
-    } else {
-        ImGui::TextWrapped("Choose a binary glTF export with a skin and at least one animation clip.");
-    }
-    ImGui::EndChild();
-}
-
-void Desktop::draw_timeline()
-{
-    const double end = slot_ ? slot_->clip().duration : 0.0;
-    const double start = 0.0;
-    ImGui::BeginDisabled(end <= 0.0);
-    if (ImGui::Button(playing_ ? "Pause" : "Play", {68.0f, 0.0f})) {
-        playing_ = !playing_;
-        if (playing_ && time_ >= end) {
-            time_ = 0.0;
-        }
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("-1/60 s")) {
-        time_ = std::max(0.0, time_ - 1.0 / 60.0);
-        playing_ = false;
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("+1/60 s")) {
-        time_ = std::min(end, time_ + 1.0 / 60.0);
-        playing_ = false;
-    }
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(-1.0f);
-    if (ImGui::SliderScalar("##time", ImGuiDataType_Double, &time_, &start, &end, "%.3f s",
-                            ImGuiSliderFlags_AlwaysClamp)) {
-        playing_ = false;
-    }
-    ImGui::EndDisabled();
-    ImGui::TextDisabled("Timeline  /  %.3f s total", end);
-}
-
 void Desktop::draw(GLFWwindow* window, double elapsed)
 {
-    if (slot_ && playing_) {
-        const double end = slot_->clip().duration;
+    if (playing_) {
+        const double end = end_time();
         time_ = std::min(time_ + elapsed, end);
         playing_ = time_ < end;
     }
@@ -179,18 +218,37 @@ void Desktop::draw(GLFWwindow* window, double elapsed)
     ImGui::SetNextWindowSize(area->WorkSize);
     constexpr auto flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings;
     ImGui::Begin("Inspector", nullptr, flags);
-    if (ImGui::Button("Open GLB...")) {
+    if (ImGui::Button("Open A...")) {
         const auto file = choose_glb(window);
         if (!file.empty()) {
-            open(file);
+            open(Side::a, file);
         }
     }
     ImGui::SameLine();
-    ImGui::BeginDisabled(!slot_);
+    ImGui::BeginDisabled(!a_);
+    if (ImGui::Button("Open B...")) {
+        const auto file = choose_glb(window);
+        if (!file.empty()) {
+            open(Side::b, file);
+        }
+    }
+    ImGui::SameLine();
     if (ImGui::Button("Frame camera")) {
         frame_camera();
     }
     ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(pairs_.empty());
+    if (ImGui::Button("Find first difference")) {
+        scan();
+    }
+    ImGui::EndDisabled();
+    if (first_) {
+        ImGui::SameLine();
+        if (ImGui::Button("Jump to first")) {
+            jump_to_first();
+        }
+    }
     if (!error_.empty()) {
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.54f, 0.49f, 1.0f));
         ImGui::TextWrapped("%s", error_.c_str());
@@ -199,11 +257,31 @@ void Desktop::draw(GLFWwindow* window, double elapsed)
 
     const auto available = ImGui::GetContentRegionAvail();
     const auto height = std::max(100.0f, available.y - 74.0f);
-    const auto details_width = std::clamp(available.x * 0.28f, 240.0f, 390.0f);
-    draw_viewport(available.x - details_width - ImGui::GetStyle().ItemSpacing.x, height);
-    ImGui::SameLine();
-    draw_asset_details(height);
+    const auto details_width = std::clamp(available.x * 0.32f, 292.0f, 425.0f);
+    const auto gap = ImGui::GetStyle().ItemSpacing;
+    const auto view_width = available.x - details_width - gap.x;
+    const auto start = ImGui::GetCursorScreenPos();
+
+    // Process timeline and clip controls before sampling either pose for this frame.
+    ImGui::SetCursorScreenPos({start.x, start.y + height + gap.y});
     draw_timeline();
+
+    ImGui::SetCursorScreenPos({start.x + view_width + gap.x, start.y});
+    ImGui::BeginChild("Exports", {details_width, height}, ImGuiChildFlags_Borders);
+    draw_slots();
+    std::optional<Pose> pose_a;
+    std::optional<Pose> pose_b;
+    if (a_) {
+        pose_a = evaluate_pose(a_->asset, a_->clip(), time_);
+    }
+    if (b_) {
+        pose_b = evaluate_pose(b_->asset, b_->clip(), time_);
+        draw_comparison(*pose_a, *pose_b);
+    }
+    ImGui::EndChild();
+
+    ImGui::SetCursorScreenPos(start);
+    draw_viewport(view_width, height, view_layers(pose_a ? &*pose_a : nullptr, pose_b ? &*pose_b : nullptr));
     ImGui::End();
 }
 

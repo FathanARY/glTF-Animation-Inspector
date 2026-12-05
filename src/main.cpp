@@ -82,7 +82,9 @@ int run(int show_command)
     const std::unique_ptr<wchar_t*, decltype(&LocalFree)> args(
         CommandLineToArgvW(GetCommandLineW(), &arg_count), LocalFree);
     if (args && arg_count > 1) {
-        desktop.open(std::filesystem::path(args.get()[1]));
+        if (desktop.open(inspector::Side::a, std::filesystem::path(args.get()[1])) && arg_count > 2) {
+            desktop.open(inspector::Side::b, std::filesystem::path(args.get()[2]));
+        }
     }
 
     double previous = glfwGetTime();
