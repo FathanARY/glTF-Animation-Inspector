@@ -42,8 +42,40 @@ add_library(inspector-viewport src/viewport.cpp)
 target_include_directories(inspector-viewport SYSTEM PRIVATE "${stb_SOURCE_DIR}")
 target_link_libraries(inspector-viewport PUBLIC inspector-core inspector-glew)
 
-add_executable(gltf-inspector src/main.cpp)
-target_link_libraries(gltf-inspector PRIVATE inspector-core)
+set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
+set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(GLFW_INSTALL OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(glfw
+    URL https://codeload.github.com/glfw/glfw/tar.gz/refs/tags/3.4
+    URL_HASH SHA256=c038d34200234d071fae9345bc455e4a8f2f544ab60150765d7704e08f3dac01
+)
+FetchContent_Declare(imgui
+    URL https://codeload.github.com/ocornut/imgui/tar.gz/refs/tags/v1.91.9b
+    URL_HASH SHA256=8e1bbc76c71d74fef2fb85db7e7ca8eba13d6a86623c54992b60162db554ffdb
+)
+FetchContent_MakeAvailable(glfw imgui)
+add_library(inspector-imgui STATIC
+    "${imgui_SOURCE_DIR}/imgui.cpp"
+    "${imgui_SOURCE_DIR}/imgui_draw.cpp"
+    "${imgui_SOURCE_DIR}/imgui_tables.cpp"
+    "${imgui_SOURCE_DIR}/imgui_widgets.cpp"
+    "${imgui_SOURCE_DIR}/backends/imgui_impl_glfw.cpp"
+    "${imgui_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp"
+)
+target_include_directories(inspector-imgui SYSTEM PUBLIC "${imgui_SOURCE_DIR}" "${imgui_SOURCE_DIR}/backends")
+target_link_libraries(inspector-imgui PUBLIC glfw OpenGL::GL)
+
+add_library(inspector-desktop src/desktop.cpp)
+target_compile_definitions(inspector-desktop PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_link_libraries(inspector-desktop PUBLIC inspector-viewport inspector-imgui PRIVATE comdlg32)
+
+add_executable(gltf-inspector WIN32 src/main.cpp)
+target_compile_definitions(gltf-inspector PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_link_libraries(gltf-inspector PRIVATE inspector-desktop shell32)
+if(MINGW)
+    target_link_options(gltf-inspector PRIVATE -municode)
+endif()
 
 include(CTest)
 if(BUILD_TESTING)
