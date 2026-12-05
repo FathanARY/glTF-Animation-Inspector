@@ -36,3 +36,21 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ctest --preset $env:INSPECTOR_PRESET
           exit $LASTEXITCODE
+
+      - name: Package the Release build
+        if: matrix.preset == 'windows-release'
+        shell: pwsh
+        run: |
+          $package = Join-Path $env:RUNNER_TEMP 'glTF-Animation-Inspector'
+          $archive = Join-Path $env:RUNNER_TEMP 'glTF-Animation-Inspector-win-x64.zip'
+          cmake --install out/build/windows-release --prefix $package
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Compress-Archive -Path (Join-Path $package '*') -DestinationPath $archive
+
+      - name: Upload the Windows package
+        if: matrix.preset == 'windows-release'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: glTF-Animation-Inspector-win-x64
+          path: ${{ runner.temp }}/glTF-Animation-Inspector-win-x64.zip
+          if-no-files-found: error

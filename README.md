@@ -7,6 +7,12 @@ deltas for each joint.
 
 ![Desktop recording of Fox playback and a comparison that finds Root/Hinge at 1.000 s with a 20 mm and 15 degree delta](docs/inspector-demo.gif)
 
+## Run the Windows release
+
+Download the Windows x64 ZIP from [GitHub Releases](https://github.com/FathanARY/glTF-Animation-Inspector/releases/latest),
+extract it, and open `gltf-inspector.exe`. The built-in comparison examples
+are under `assets/fixtures` in the ZIP.
+
 ## Build on Windows
 
 Use Visual Studio 2022 or newer with **Desktop development with C++**, the

@@ -3,6 +3,10 @@ project(glTFAnimationInspector VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+if(MSVC)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+
 include(FetchContent)
 
 FetchContent_Declare(glm
@@ -75,8 +79,20 @@ add_executable(gltf-inspector WIN32 src/main.cpp)
 target_compile_definitions(gltf-inspector PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(gltf-inspector PRIVATE inspector-desktop shell32)
 if(MINGW)
-    target_link_options(gltf-inspector PRIVATE -municode)
+    target_link_options(gltf-inspector PRIVATE -municode -static)
 endif()
+
+install(TARGETS gltf-inspector RUNTIME DESTINATION ".")
+install(FILES README.md LICENSE DESTINATION ".")
+install(FILES docs/inspector-demo.gif DESTINATION docs)
+install(DIRECTORY assets/fixtures DESTINATION assets FILES_MATCHING
+        PATTERN "*.glb" PATTERN "*.py" PATTERN "LICENSE.md")
+install(FILES "${cgltf_SOURCE_DIR}/LICENSE" DESTINATION licenses RENAME cgltf.txt)
+install(FILES "${glm_SOURCE_DIR}/copying.txt" DESTINATION licenses RENAME glm.txt)
+install(FILES "${glew_SOURCE_DIR}/LICENSE.txt" DESTINATION licenses RENAME glew.txt)
+install(FILES "${glfw_SOURCE_DIR}/LICENSE.md" DESTINATION licenses RENAME glfw.txt)
+install(FILES "${imgui_SOURCE_DIR}/LICENSE.txt" DESTINATION licenses RENAME imgui.txt)
+install(FILES "${stb_SOURCE_DIR}/LICENSE" DESTINATION licenses RENAME stb.txt)
 
 include(CTest)
 if(BUILD_TESTING)
